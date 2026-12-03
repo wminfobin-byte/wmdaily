@@ -158,6 +158,7 @@
   .quick-nav-btn.qn-w:hover, .quick-nav-btn.qn-w.active { color: #fff; background: #1565c0; box-shadow: 0 2px 8px rgba(21,101,192,0.35); }
   .quick-nav-btn.qn-e:hover, .quick-nav-btn.qn-e.active { color: #fff; background: #1e88e5; box-shadow: 0 2px 8px rgba(30,136,229,0.35); }
   .quick-nav-btn.qn-n:hover, .quick-nav-btn.qn-n.active { color: #fff; background: #42a5f5; box-shadow: 0 2px 8px rgba(66,165,245,0.35); }
+  .quick-nav-btn.qn-h:hover, .quick-nav-btn.qn-h.active { color: #fff; background: #5c6bc0; box-shadow: 0 2px 8px rgba(92,107,192,0.35); }
   .quick-nav-btn.qn-eng:hover, .quick-nav-btn.qn-eng.active { color: #fff; background: #1565c0; box-shadow: 0 2px 8px rgba(21,101,192,0.35); }
   .quick-nav-btn.qn-lang:hover, .quick-nav-btn.qn-lang.active { color: #fff; background: #66bb6a; box-shadow: 0 2px 8px rgba(102,187,106,0.35); }
   .quick-nav-btn.active { transform: scale(1.02); }
@@ -169,6 +170,7 @@
   .group-header.w-group { background: #1565c0; }
   .group-header.e-group { background: #1e88e5; }
   .group-header.n-group { background: #42a5f5; }
+  .group-header.h-group { background: #5c6bc0; }
   .group-header.eng-group { background: #1565c0; }
   .group-header.lang-group { background: #81c784; color: #fff; }
   .group-header.talkis-group { background: #b39ddb; color: #fff; }
@@ -1177,7 +1179,7 @@ function populateBottomPinList() {
     return;
   }
   // 그룹별로 정리
-  const groupOrder = ['W그룹', 'E그룹', 'N그룹', '영어', '제2외국어', '톡이즈'];
+  const groupOrder = ['W그룹', 'E그룹', 'N그룹', 'H그룹', '영어', '제2외국어', '톡이즈'];
   const byGroup = {};
   rosterMap.forEach((info, name) => {
     const g = info.group || '기타';
@@ -1249,8 +1251,8 @@ document.getElementById('quickNav').addEventListener('click', (e) => {
 function populateQuickNav(groupedMain) {
   const qn = document.getElementById('quickNav');
   if (!qn) return;
-  const order = ['W그룹', 'E그룹', 'N그룹', '영어', '제2외국어'];
-  const cls = { 'W그룹':'qn-w', 'E그룹':'qn-e', 'N그룹':'qn-n', '영어':'qn-eng', '제2외국어':'qn-lang' };
+  const order = ['W그룹', 'E그룹', 'N그룹', 'H그룹', '영어', '제2외국어'];
+  const cls = { 'W그룹':'qn-w', 'E그룹':'qn-e', 'N그룹':'qn-n', 'H그룹':'qn-h', '영어':'qn-eng', '제2외국어':'qn-lang' };
   let html = '';
   for (const g of order) {
     const persons = groupedMain && groupedMain.get(g);
@@ -3395,8 +3397,12 @@ async function loadSavedFiles() {
 // ══════════════════════════════════════════════
 // 2026-05-01부터 W/E/N 그룹 → 단일 "영어" 그룹으로 통합
 const UNIFIED_ENG_FROM = '2026-05';
+// 2026-12~: 영어를 다시 명단 그룹으로 나눈다 (A그룹→W그룹, B그룹→N그룹, C그룹→H그룹)
+const SPLIT_ENG_FROM = '2026-12';
+const ENG_GROUP_MAP = { 'A그룹': 'W그룹', 'B그룹': 'N그룹', 'C그룹': 'H그룹' };
 function parseRosterRows(rows, monthKey) {
-  const useUnifiedEng = monthKey && monthKey >= UNIFIED_ENG_FROM;
+  const useSplitEng = monthKey && monthKey >= SPLIT_ENG_FROM;
+  const useUnifiedEng = !useSplitEng && monthKey && monthKey >= UNIFIED_ENG_FROM;
   const map = new Map();
   rows.forEach(row => {
     const name = String(row[ROSTER_COL.name] || '').trim();
@@ -3418,7 +3424,9 @@ function parseRosterRows(rows, monthKey) {
     if (role === '제2외국어' || role === '톡이즈') {
       group = role;
     } else if (role === '뇌새김영어') {
-      if (useUnifiedEng) {
+      if (useSplitEng) {
+        group = ENG_GROUP_MAP[groupRaw] || '영어';   // 그룹 칸이 비었거나 새 그룹이면 '영어'로 둔다
+      } else if (useUnifiedEng) {
         group = '영어';
       } else if (groupRaw === 'A그룹') {
         group = 'N그룹';
@@ -3872,7 +3880,7 @@ function populateFilters() {
     panel.innerHTML = html;
   };
 
-  const groupOrder = ['W그룹', 'E그룹', 'N그룹', '영어', '제2외국어', '톡이즈'];
+  const groupOrder = ['W그룹', 'E그룹', 'N그룹', 'H그룹', '영어', '제2외국어', '톡이즈'];
   const sortedGroups = [...groups].sort((a, b) => {
     const ia = groupOrder.indexOf(a), ib = groupOrder.indexOf(b);
     return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
@@ -4283,7 +4291,7 @@ async function tryBuildTab4() {
   }
 
   // ── Group by activeRoster ──
-  const mainGroups = ['W그룹', 'E그룹', 'N그룹', '영어', '제2외국어'];
+  const mainGroups = ['W그룹', 'E그룹', 'N그룹', 'H그룹', '영어', '제2외국어'];
   const talkisGroups = ['톡이즈'];
   const groupedMain = new Map();
   const groupedTalkis = new Map();
@@ -4466,7 +4474,7 @@ async function tryBuildTab4() {
 
   // ── Render helper ──
   const groupColors = {
-    'W그룹': 'w-group', 'E그룹': 'e-group', 'N그룹': 'n-group',
+    'W그룹': 'w-group', 'E그룹': 'e-group', 'N그룹': 'n-group', 'H그룹': 'h-group',
     '영어': 'eng-group', '제2외국어': 'lang-group', '톡이즈': 'talkis-group'
   };
 
@@ -4485,7 +4493,7 @@ async function tryBuildTab4() {
       }
       // 그룹 변동 구분: 하향자=최상단(-1), 일반=중간(0), 상향자=최하단(1)
       // 명단 첫 업로드 + 누구든 DB 1개 이상 없을 때만 위치 고정
-      const grpRank = { 'W그룹': 3, 'E그룹': 2, 'N그룹': 1 };
+      const grpRank = { 'W그룹': 4, 'E그룹': 3, 'N그룹': 2, 'H그룹': 1 };
       const hasAnyDb = persons.some(p => p.cumDbAll > 0);
       const pinGroupChange = lastUploadType === 'roster' && rosterFirstUpload && !hasAnyDb;
       function groupChangeOrder(p) {
@@ -4722,7 +4730,7 @@ function capturePngBlob(type) {
 
   const panel = getActiveTabPanel();
   if (!panel || !panel.innerHTML) return Promise.resolve(null);
-  const targetGroups = type === 'lang' ? ['제2외국어'] : ['W그룹', 'E그룹', 'N그룹', '영어'];
+  const targetGroups = type === 'lang' ? ['제2외국어'] : ['W그룹', 'E그룹', 'N그룹', 'H그룹', '영어'];
   const label = type === 'lang' ? '제2외국어' : '영어';
   const fileName = `${getActiveTabName()}_${label}_성과_${dateStr}.png`;
 
@@ -4984,7 +4992,7 @@ function buildSingleDateAcc(targetDate, acc, allDates) {
   const activeRoster = getRosterForDate(targetDate);
   const monthStart = targetDate.slice(0, 8) + '01';
   const cumDates = allDates.filter(d => d >= monthStart && d <= targetDate);
-  const mainGroups = ['W그룹', 'E그룹', 'N그룹', '영어', '제2외국어'];
+  const mainGroups = ['W그룹', 'E그룹', 'N그룹', 'H그룹', '영어', '제2외국어'];
   const talkisGroups = ['톡이즈'];
 
   // 전월 명단 (그룹 변동 비교용)
@@ -5147,7 +5155,8 @@ async function buildAllDateAccumulated(force) {
   for (const targetDate of allDates) {
     if (!datesToBuild.has(targetDate)) continue;
     if (!force && localStorage.getItem(getAccStorageKey('main', targetDate)) &&
-        localStorage.getItem(getAccStorageKey('talkis', targetDate))) {
+        localStorage.getItem(getAccStorageKey('talkis', targetDate)) &&
+        !accNeedsEngSplit(targetDate)) {
       console.log('[buildAllDate] skip (exists):', targetDate);
       continue;
     }
@@ -5165,6 +5174,15 @@ async function buildAllDateAccumulated(force) {
   return newCount;
 }
 const ACC_STORAGE_PREFIX = 'wmdaily_acc_';
+
+// 2026-12~ 영어 그룹 분리 전에 '영어' 한 그룹으로 저장된 누적(엑셀 시트 원본)은 다시 만든다.
+function accNeedsEngSplit(dt) {
+  if (dt.slice(0, 7) < SPLIT_ENG_FROM) return false;
+  try {
+    const raw = JSON.parse(localStorage.getItem(getAccStorageKey('main', dt)) || 'null');
+    return !!(raw && Array.isArray(raw['영어']) && raw['영어'].length);
+  } catch { return false; }
+}
 
 // 보관 정책(당월은 전부, 이전달은 탭별 마지막 날짜만)에 맞는 누적 키만 골라낸다.
 // 공유 data.json 병합이 합집합이라 로컬에서 지운 이전달 스냅샷이 동기화 때마다 되살아났고,
@@ -5275,7 +5293,7 @@ function getAccSavedDates(tab) {
 }
 
 function buildAccSheet(groupedData, dateLabel, tab) {
-  const groupBgMap = { 'W그룹': '1565C0', 'E그룹': '1E88E5', 'N그룹': '42A5F5', '영어': '1565C0', '제2외국어': '81C784', '톡이즈': 'B39DDB' };
+  const groupBgMap = { 'W그룹': '1565C0', 'E그룹': '1E88E5', 'N그룹': '42A5F5', 'H그룹': '5C6BC0', '영어': '1565C0', '제2외국어': '81C784', '톡이즈': 'B39DDB' };
   const sectionBgs = ['FFFFFF','FFFFFF','FFFFFF','FFFFFF','FFFFFF','FFFFFF', 'E3F2FD','E3F2FD','E3F2FD','E3F2FD', 'E8F5E9','E8F5E9','E8F5E9', 'FFF8E1','FFF8E1','FFF8E1', 'FCE4EC','FCE4EC', 'F3E5F5','F3E5F5','F3E5F5','F3E5F5', 'E0F2F1','E0F2F1','E0F2F1', 'FFFFFF','FFFFFF'];
   const sectionMerges = [[1,5],[6,9],[10,12],[13,15],[16,17],[18,21],[22,24]];
   const totalCols = 27;
@@ -5317,7 +5335,7 @@ function buildAccSheet(groupedData, dateLabel, tab) {
     rows.push(new Array(totalCols).fill('')); rowMeta.push({ type: 'blank' });
   }
 
-  const grpRank = { 'W그룹': 3, 'E그룹': 2, 'N그룹': 1 };
+  const grpRank = { 'W그룹': 4, 'E그룹': 3, 'N그룹': 2, 'H그룹': 1 };
   let groupIdx = 0;
 
   for (const [groupName, persons] of Object.entries(groupedData)) {
@@ -6982,11 +7000,12 @@ async function forceRebuildAllSnapshots() {
 // ── Floating FAB: Group Nav + Top Button ──
 (function() {
   const SIZE = 48, STROKE = 3, R = (SIZE - STROKE) / 2, CIRC = 2 * Math.PI * R;
-  // 가능한 모든 그룹 (4월: W/E/N, 5월~: 영어, 공통: 제2외국어)
+  // 가능한 모든 그룹 (4월: W/E/N, 5~11월: 영어, 12월~: W/N/H, 공통: 제2외국어)
   const GROUPS = [
     { key: 'W그룹',   label: 'W',    color: '#1565c0' },
     { key: 'E그룹',   label: 'E',    color: '#1e88e5' },
     { key: 'N그룹',   label: 'N',    color: '#42a5f5' },
+    { key: 'H그룹',   label: 'H',    color: '#5c6bc0' },
     { key: '영어',    label: '영어', color: '#1565c0' },
     { key: '제2외국어', label: '2nd', color: '#66bb6a' },
   ];
