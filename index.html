@@ -886,7 +886,8 @@ function isHoliday(dateStr) {
 // API가 공휴일로 분류하지만 실제로는 휴무로 보지 않을 항목이 있으면 여기에 추가한다(현재 없음).
 // (노동절·제헌절은 휴일로 처리하므로 제외하지 않는다.)
 const HOLIDAY_API_DENY = new Set([]);
-const HOLIDAY_CACHE_KEY = 'wmdaily_holiday_cache_v1';   // { dates:[...], fetchedAt:'YYYY-MM-DD' }
+const HOLIDAY_CACHE_KEY = 'wmdaily_holiday_cache_v1';
+const SHARED_HOLIDAYS_URL = 'https://wminfobin-byte.github.io/wm_worklog/holidays.json';   // { dates:[...], fetchedAt:'YYYY-MM-DD' }
 
 // 이전에 API로 받아둔 휴일을 즉시 병합 — 네트워크 응답 전에도 정확히 동작
 try {
@@ -905,8 +906,20 @@ async function syncHolidaysFromApi() {
 
   const year = now.getFullYear();
   const collected = new Set(cache?.dates || []);
-  let added = false;
-  for (const y of [year, year + 1]) {
+  let added = false, shared = false;
+  // 1순위: 공용 공휴일 파일(cms_auto가 공공데이터포털 특일정보에서 받아 올림, 5/1 노동절 포함). 못 읽으면 Nager
+  try {
+    const res = await fetch(SHARED_HOLIDAYS_URL, { cache: 'no-store' });
+    if (res.ok) {
+      const items = (await res.json())?.items || {};
+      for (const [d, name] of Object.entries(items)) {
+        if (HOLIDAY_API_DENY.has(name)) continue;
+        shared = true; collected.add(d);
+        if (!KOREAN_HOLIDAYS.has(d)) { KOREAN_HOLIDAYS.add(d); added = true; }
+      }
+    }
+  } catch (e) { console.warn('[휴일] 공용 파일 조회 실패:', e); }
+  if (!shared) for (const y of [year, year + 1]) {
     try {
       const res = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${y}/KR`);
       if (!res.ok) continue;
