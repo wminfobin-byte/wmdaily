@@ -631,7 +631,7 @@
         <ol style="margin:8px 0 0 16px;line-height:1.8;">
           <li>GitHub → Settings → Developer settings</li>
           <li>Personal access tokens → Fine-grained tokens → Generate</li>
-          <li>Repository access: <strong>wm_daily</strong> 선택</li>
+          <li>Repository access: <strong>wm_daily_share</strong> 선택</li>
           <li>Permissions → Contents: <strong>Read and write</strong></li>
           <li>Generate token → 복사 후 위에 붙여넣기</li>
         </ol>
@@ -3398,6 +3398,10 @@ const ENG_GROUP_MAP = { 'A그룹': 'W그룹', 'B그룹': 'N그룹', 'C그룹': '
 // 2026-12-08~: 뇌새김 영어만 순위 = IN·휴일 포함 계약수 desc → IN·휴일 포함 계약률 desc (센터 요청, 12월 인센이 계약수 기준)
 // 제2외국어·톡이즈는 기존(IN·휴일 제외 실계약률 → 실계약수) 그대로
 const ENG_COUNT_RANK_FROM = '2026-12-08';
+// 2026-12-16 사용자 요청: '퇴사자' 묶음과 12월~ '영어' 묶음(W/N/H로 안 나뉜 사람)은 화면·PNG·엑셀 표에서 숨긴다.
+// 숫자는 그대로 둔다(KPI·뇌새김 전체 합계·누적 스냅샷에는 들어감). 11월 이전 기간의 '영어'는 원래 그룹이라 그대로 보인다.
+const isHiddenGroup = (g, date) => g === '퇴사자' || (g === '영어' && !!date && String(date).slice(0, 7) >= SPLIT_ENG_FROM);
+const shownGroups = (grouped, date) => new Map([...grouped].filter(([g]) => !isHiddenGroup(g, date)));
 const ENG_RANK_GROUPS = new Set(['W그룹', 'N그룹', 'H그룹', '영어']);
 const useCountRank = (groupName, date) => ENG_RANK_GROUPS.has(groupName) && !!date && date >= ENG_COUNT_RANK_FROM;
 // v = { ct, db } (IN·휴일 포함). 계약수 많은 순, 같으면 계약률 높은 순
@@ -4635,12 +4639,14 @@ async function tryBuildTab4() {
     return html;
   }
 
-  document.getElementById('tabMain').innerHTML = renderGroups(groupedMain);
-  document.getElementById('tabTalkis').innerHTML = renderGroups(groupedTalkis);
+  const _viewDate = useSnapshot ? _snapEnd : queryEndDate;
+  const shownMain = shownGroups(groupedMain, _viewDate);
+  document.getElementById('tabMain').innerHTML = renderGroups(shownMain);
+  document.getElementById('tabTalkis').innerHTML = renderGroups(shownGroups(groupedTalkis, _viewDate));
   document.getElementById('dashboardArea').classList.remove('hidden');
   document.getElementById('emptyState').classList.add('hidden');
-  populateQuickNav(groupedMain);
-  if (typeof window.refreshFabMenu === 'function') window.refreshFabMenu(groupedMain);
+  populateQuickNav(shownMain);
+  if (typeof window.refreshFabMenu === 'function') window.refreshFabMenu(shownMain);
   setupQuickNavSpy();
 
   // 누적 엑셀저장용 데이터 캐시
@@ -5351,6 +5357,7 @@ function buildAccSheet(groupedData, dateLabel, tab, sheetDate) {
 
   for (const [groupName, persons] of Object.entries(groupedData)) {
     if (!persons || persons.length === 0) continue;
+    if (isHiddenGroup(groupName, sheetDate)) continue;
     const groupBg = groupBgMap[groupName] || '1565C0';
 
     if (groupIdx > 0) { rows.push(new Array(totalCols).fill('')); rowMeta.push({ type: 'blank' }); }
