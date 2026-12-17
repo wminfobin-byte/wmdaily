@@ -4815,7 +4815,7 @@ async function downloadAll(step) {
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
     _saveBlob(blob, zipName);
     showStatus(`${zipName} 다운로드 완료 (파일 ${files.length}개)`, 'success');
-    return { zipName, count: files.length };
+    return { zipName, count: files.length, blob };
   } catch (e) {
     console.error('보고자료 ZIP 오류:', e);
     showStatus('보고자료 ZIP 생성 중 오류가 발생했습니다.', 'error');
@@ -5558,6 +5558,11 @@ async function closeDay() {
   if (btn) { btn.disabled = true; btn.style.opacity = '0.7'; }
 
   const notes = [];
+  // 사람이 직접 누른 마감이면 끝난 뒤 ZIP을 공용폴더에 두고 메일 발송을 요청한다 (감시 프로그램이 받아서 보냄, 2026-12-17).
+  // 자동화 브라우저(navigator.webdriver)는 감시 프로그램이 직접 메일을 처리하므로 요청하지 않는다.
+  // 쓰기 권한은 버튼을 누른 지금 받아 둔다(나중에는 브라우저가 권한 창을 못 띄움).
+  const wantMail = !navigator.webdriver && !!rawState.rootHandle
+    && await ensureRawPermission(rawState.rootHandle, 'readwrite').catch(() => 'denied') === 'granted';
   try {
     // 1) 검증 — 여기가 관문이다.
     //    불일치한 데이터를 공유 data.json에 올리거나 보고자료로 내보내면 안 되므로,
@@ -5610,11 +5615,11 @@ async function closeDay() {
     //    예전에 '전체 다운로드' 누르고 바로 '동기화' 누르던 것과 같다. 동기화는 네트워크 대기가
     //    대부분이라 ZIP 생성과 겹쳐도 되고, 누적 저장은 위에서 끝났으니 둘 다 같은 데이터를 쓴다.
     //    한쪽이 실패해도 다른 쪽은 계속한다.
-    let zipDone = false, syncDone = false;
+    let zipDone = false, syncDone = false, zipRes = null;
     const zipJob = (async () => {
       console.time('[closeDay] ZIP');
       try {
-        const res = await downloadAll((msg) => { if (!zipDone) step(msg); });
+        const res = zipRes = await downloadAll((msg) => { if (!zipDone) step(msg); });
         if (res) showStatus('보고자료는 저장됐습니다 — 남은 동기화는 기다리지 않으셔도 됩니다.', 'success');
         return res ? `ZIP ${res.count}개 파일` : 'ZIP 실패';
       } catch (e) {
@@ -5642,6 +5647,29 @@ async function closeDay() {
       }
     })();
     notes.push(...await Promise.all([zipJob, syncJob]));
+
+    // 5) 메일 발송 요청 — ZIP을 공용폴더 보고자료에 넣고 mail_request.json을 쓴다
+    if (!navigator.webdriver) {
+      if (!zipRes || !zipRes.blob) notes.push('메일 요청 안 함(ZIP 없음)');
+      else if (!wantMail) notes.push('메일 요청 못 함(RAW 폴더 연결·쓰기 권한 필요)');
+      else {
+        step('메일 발송 요청...');
+        try {
+          const bridge = await rawState.rootHandle.getDirectoryHandle('데일리 성과 메일 발송 자료', { create: true });
+          const rep = await bridge.getDirectoryHandle('보고자료', { create: true });
+          const zfh = await rep.getFileHandle(zipRes.zipName, { create: true });
+          const zw = await zfh.createWritable(); await zw.write(zipRes.blob); await zw.close();
+          const rfh = await bridge.getFileHandle('mail_request.json', { create: true });
+          const rw = await rfh.createWritable();
+          await rw.write(JSON.stringify({ date: lastLatestDate, zip: zipRes.zipName, at: Date.now(), by: 'wmdaily', note: notes.join(' · ') }));
+          await rw.close();
+          notes.push('메일 발송 요청함(1분 안에 나감, 결과는 메터모스트 DM)');
+        } catch (e) {
+          console.warn('[closeDay] mail request:', e);
+          notes.push('메일 요청 실패(' + e.message + ')');
+        }
+      }
+    }
 
     step('완료!');
     showStatus('오늘 마감 완료 — ' + notes.join(' · '), 'success');
