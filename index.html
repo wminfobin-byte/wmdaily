@@ -5659,7 +5659,7 @@ async function closeDay() {
       } catch (e) {
         if (e && e.code === 'TOKEN_CANCELED') return '동기화 취소됨';
         console.warn('[closeDay] sync:', e);
-        if (e && (e.code === 'REMOTE_LOCKED' || e.code === 'REMOTE_ERROR' || e.code === 'TOKEN_REJECTED')) return '동기화 실패(' + e.message + ')';
+        if (e && (e.code === 'REMOTE_LOCKED' || e.code === 'REMOTE_ERROR' || e.code === 'TOKEN_REJECTED' || e.code === 'DATE_DRIFT')) return '동기화 실패(' + e.message + ')';
         return '동기화 실패';
       } finally {
         syncDone = true;
@@ -6190,6 +6190,23 @@ async function fetchRemoteData() {
 }
 
 // 동기화 바탕: 원격을 못 읽었으면(잠김·오류) 올리지 않는다 — 로컬만으로 공유 파일을 덮어쓰는 사고 방지.
+// 올리기 직전 점검(2026-12-18): 이미 공유된 지난 날짜의 DB 합계가 로컬에서 달라졌으면 올리지 않는다.
+// 지난 날짜는 원래 바뀌지 않는다(12/11~12/16 동기화 사이 변동 0). 12/17에 로컬이 두 배가 된 채 올라간 사고 방지.
+// 로컬의 가장 최근 날짜(오늘)는 같은 날 다시 올릴 수 있으니 빼고, 로컬에 없는 날짜는 원격 것이 유지되니 뺀다.
+// 반환: [{ date, remote, local }] — 비어 있으면 통과
+function shareDateDrift(remoteData, localData) {
+  const rd = (remoteData && remoteData.dates) || {}, ld = (localData && localData.dates) || {};
+  const tot = d => Object.values((d && d.persons) || {}).reduce((s, v) => s + (Number(v && v.total) || 0), 0);
+  const latest = Object.keys(ld).sort().pop();
+  const out = [];
+  for (const date of Object.keys(rd).sort()) {
+    if (date === latest || !ld[date]) continue;
+    const r = tot(rd[date]), l = tot(ld[date]);
+    if (r !== l) out.push({ date, remote: r, local: l });
+  }
+  return out;
+}
+
 function shareSyncBase(remote, localData) {
   if (remote.status === 'ok') return mergeSharedData(remote.data, localData);
   if (remote.status === 'missing') return localData;
@@ -6382,6 +6399,21 @@ async function syncToGitHub(includeAccumulated, opts) {
 
     // 2. 원격 데이터 다운로드 + 병합 (원격을 못 읽으면 여기서 멈춤 — 덮어쓰기 방지)
     const remote = await fetchRemote();
+    // 지난 날짜 DB 합계가 공유본과 다르면 멈춤 — 자동 마감은 그냥 멈추고, 직접 누른 경우만 확인 후 강행 가능
+    const drift = remote.status === 'ok' ? shareDateDrift(remote.data, localData) : [];
+    if (drift.length) {
+      const list = drift.slice(0, 6).map(x => `${x.date.slice(5)} 공유 ${x.remote.toLocaleString()} → 이 PC ${x.local.toLocaleString()}`).join('\n');
+      console.warn('[sync] 지난 날짜 DB 합계 불일치:', drift);
+      const force = !opts.auto && !navigator.webdriver && confirm(
+        `이 PC의 지난 날짜 DB수가 공유 데이터와 다릅니다. 이대로 올리면 공유 데이터가 바뀝니다.\n\n${list}${drift.length > 6 ? `\n외 ${drift.length - 6}일` : ''}\n\n` +
+        `보통은 이 PC 데이터가 잘못된 것입니다. [취소]를 누르고 새로 고침한 뒤 다시 해 주세요.\n` +
+        `지난 날짜 DB 파일을 일부러 고친 경우에만 [확인]을 누르세요.`);
+      if (!force) {
+        const e = new Error(`지난 날짜 DB수가 공유 데이터와 달라 동기화를 멈췄습니다 (${drift.map(x => `${x.date.slice(5)} ${x.remote}→${x.local}`).slice(0, 3).join(', ')}${drift.length > 3 ? ' 외' : ''}). 새로 고침 후 다시 해 주세요.`);
+        e.code = 'DATE_DRIFT';
+        throw e;
+      }
+    }
     const sharedData = shareForUpload(stripInvalidDates(shareSyncBase(remote, localData)));
 
     // 3. gzip 압축 + 열쇠로 잠그기
