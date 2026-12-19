@@ -803,6 +803,7 @@ let uploadedRosterNames = new Set(); // 이미 업로드된 명단 파일명 추
 let bottomPinNames = new Set(JSON.parse(localStorage.getItem('bottomPinNames') || '[]')); // 최하단 고정 배치 인원
 let lastGroupedMain = null;   // buildDashboard 결과 캐시
 let lastGroupedTalkis = null;
+let lastRosterNames = null;    // 대시보드 빌드 때 명단 전체 이름 — 표시 규칙으로 빠진 사람을 검증에서 구분할 때 씀
 let lastLatestDate = null;
 // 마지막 빌드가 저장된 스냅샷을 불러와 그린 화면인지. 이 화면은 다시 저장하면 안 된다 —
 // 저장 키(조회범위 마지막 DB일)와 화면 데이터(조회 종료일 스냅샷)가 어긋나 전날 스냅샷을
@@ -3418,9 +3419,10 @@ const ENG_GROUP_MAP = { 'A그룹': 'W그룹', 'B그룹': 'N그룹', 'C그룹': '
 // 2026-12-08~: 뇌새김 영어만 순위 = IN·휴일 포함 계약수 desc → IN·휴일 포함 계약률 desc (센터 요청, 12월 인센이 계약수 기준)
 // 제2외국어·톡이즈는 기존(IN·휴일 제외 실계약률 → 실계약수) 그대로
 const ENG_COUNT_RANK_FROM = '2026-12-08';
-// 2026-12-16 사용자 요청: '퇴사자' 묶음과 12월~ '영어' 묶음(W/N/H로 안 나뉜 사람)은 화면·PNG·엑셀 표에서 숨긴다.
-// 숫자는 그대로 둔다(KPI·뇌새김 전체 합계·누적 스냅샷에는 들어감). 11월 이전 기간의 '영어'는 원래 그룹이라 그대로 보인다.
-const isHiddenGroup = (g, date) => g === '퇴사자' || (g === '영어' && !!date && String(date).slice(0, 7) >= SPLIT_ENG_FROM);
+// 2026-12-16 사용자 요청: '퇴사자' 묶음은 화면·PNG·엑셀 표에서 숨긴다.
+// 숫자는 그대로 둔다(KPI·뇌새김 전체 합계·누적 스냅샷에는 들어감).
+// 12월~ '영어' 묶음(W/N/H로 안 나뉜 사람)도 숨겼다가 2026-12-19 다시 보이게 함 — 새 성남 센터(D그룹)가 여기로 들어와서 (사용자 요청)
+const isHiddenGroup = (g, date) => g === '퇴사자';   // eslint-disable-line no-unused-vars
 const shownGroups = (grouped, date) => new Map([...grouped].filter(([g]) => !isHiddenGroup(g, date)));
 const ENG_RANK_GROUPS = new Set(['W그룹', 'N그룹', 'H그룹', '영어']);
 const useCountRank = (groupName, date) => ENG_RANK_GROUPS.has(groupName) && !!date && date >= ENG_COUNT_RANK_FROM;
@@ -4672,6 +4674,7 @@ async function tryBuildTab4() {
   // 누적 엑셀저장용 데이터 캐시
   lastGroupedMain = groupedMain;
   lastGroupedTalkis = groupedTalkis;
+  lastRosterNames = new Set(activeRoster.keys());
   lastBuildFromSnapshot = !!useSnapshot;
   lastLatestDate = useSnapshot ? _snapEnd : latestDate;   // 화면 데이터의 실제 날짜
 
@@ -5954,11 +5957,17 @@ function runVerify(opts) {
   // 비교: (R_군자)·(R_)없음은 이미 제외됨. 그 외 인원만 대상.
   const mismatches = [];
   const cmsOnly = [];   // CMS엔 있으나 대시보드 리스트엔 없는 사람 (제외 대상 아님 → 누락 의심)
+  // 명단에는 있는데 표시 규칙(신규 입사자 IN·휴일 제외 계약 0건, 데이터 없는 퇴사자 등)으로 표에서 빠진 사람.
+  // 대시보드가 일부러 뺀 것이라 차이로 세지 않는다 (2026-12-19: 성남 신규 박덕희 휴일 계약 2건으로 마감이 멈춤)
+  const rosterHidden = [];
   let comparedCount = 0;
   cmsByName.forEach((cms, name) => {
     const dash = dashByName.get(name);
     if (!dash) {
-      if (cms.db > 0 || cms.daily > 0 || cms.actual > 0) cmsOnly.push({ name, cms });
+      if (cms.db > 0 || cms.daily > 0 || cms.actual > 0) {
+        if (lastRosterNames && lastRosterNames.has(name)) rosterHidden.push({ name, cms });
+        else cmsOnly.push({ name, cms });
+      }
       return;
     }
     comparedCount++;
@@ -5977,17 +5986,19 @@ function runVerify(opts) {
   const dateMatch = firstDate ? (firstDate === lastLatestDate) : true;
   const total = mismatches.length + cmsOnly.length + dashOnly.length;
 
+  const hiddenNote = rosterHidden.length ? ` · 표시 규칙으로 빠진 ${rosterHidden.length}명 제외(${rosterHidden.map(x => x.name).join(', ')})` : '';
+  if (rosterHidden.length) console.log('[verify] 명단엔 있으나 표에서 빠진 사람(차이로 안 셈):', rosterHidden);
   if (total === 0 && dateMatch) {
     _setVerifyStatus(`일치 ✓ (${comparedCount}명)`, '#2e7d32');
-    showStatus(`CMS 검증 일치 ✓ — 비교 ${comparedCount}명 모두 일치`, 'success');
-    return { ok: true, total: 0, comparedCount, mismatches, cmsOnly, dashOnly, dateMatch };
+    showStatus(`CMS 검증 일치 ✓ — 비교 ${comparedCount}명 모두 일치${hiddenNote}`, 'success');
+    return { ok: true, total: 0, comparedCount, mismatches, cmsOnly, dashOnly, dateMatch, rosterHidden };
   }
 
   _setVerifyStatus(`불일치 ${total}건 — 모달 확인`, '#c62828');
   // 자동 실행이든 수동이든, 불일치일 때는 반드시 모달로 알린다.
   _showVerifyResult({ mismatches, cmsOnly, dashOnly, firstDate, dateMatch, comparedCount });
   // 상세 내역도 돌려준다 — 자동 마감(cms_auto/dashboard.mjs)이 허용 규칙을 판단할 때 쓴다
-  return { ok: false, total, comparedCount, mismatches, cmsOnly, dashOnly, dateMatch };
+  return { ok: false, total, comparedCount, mismatches, cmsOnly, dashOnly, dateMatch, rosterHidden };
 }
 
 // ── 검증 자동 실행 ──
