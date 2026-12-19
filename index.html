@@ -4345,9 +4345,9 @@ async function tryBuildTab4() {
       // 퇴사자: 데이터가 있으면 무조건 리스트업
       if (stats.cumDbAll <= 0 && stats.cumContractAll <= 0) return;
     } else if (!prevGroup && prevMonthRoster) {
-      // 신규 입사자(이전 명단에 없던 인원): IN+휴일 제외 계약수 1건 이상이어야 리스트업
-      const pureContract = stats.cumContractNonIN - stats.holActualContract;
-      if (pureContract < 1) return;
+      // 신규 입사자(이전 명단에 없던 인원): IN 제외 계약수 1건 이상이어야 리스트업
+      // 2026-12-20 사용자 요청: 주말(휴일) 계약도 계약이므로 센다 (전에는 IN+휴일 제외 — 성남 박덕희 토요일 계약 2건이 안 보였음)
+      if (stats.cumContractNonIN < 1) return;
     }
     if (talkisGroups.includes(g)) {
       if (!groupedTalkis.has(g)) groupedTalkis.set(g, []);
@@ -5957,7 +5957,7 @@ function runVerify(opts) {
   // 비교: (R_군자)·(R_)없음은 이미 제외됨. 그 외 인원만 대상.
   const mismatches = [];
   const cmsOnly = [];   // CMS엔 있으나 대시보드 리스트엔 없는 사람 (제외 대상 아님 → 누락 의심)
-  // 명단에는 있는데 표시 규칙(신규 입사자 IN·휴일 제외 계약 0건, 데이터 없는 퇴사자 등)으로 표에서 빠진 사람.
+  // 명단에는 있는데 표시 규칙(신규 입사자 IN 제외 계약 0건, 데이터 없는 퇴사자 등)으로 표에서 빠진 사람.
   // 대시보드가 일부러 뺀 것이라 차이로 세지 않는다 (2026-12-19: 성남 신규 박덕희 휴일 계약 2건으로 마감이 멈춤)
   const rosterHidden = [];
   let comparedCount = 0;
